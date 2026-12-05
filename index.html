@@ -119,8 +119,8 @@ nav.bot button.on svg{stroke-width:2.4}
 .warn{background:var(--wbg);color:var(--wtx);border-radius:12px;padding:10px 12px 10px 14px;font-size:13px;display:flex;justify-content:space-between;align-items:center;gap:10px}
 .warn button{font:inherit;border:0;background:var(--wtx);color:var(--wbg)!important;color:#fff;border-radius:10px;min-height:40px;padding:0 12px;font-weight:700;font-size:13px;flex:none}
 .dots{display:flex;gap:18px;justify-content:center;padding:22px 0 20px}
-.dots i{width:16px;height:16px;border-radius:50%;border:2px solid var(--ink)}
-.dots i.f{background:var(--red);border-color:var(--red)}
+.dots i{width:16px;height:16px;flex:none;border-radius:50%;border:2px solid var(--ink)}
+.dots i.lleno{background:var(--red);border-color:var(--red)}
 .pinlogo{display:flex;justify-content:center;padding-top:28px}
 .pad{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;padding:0 28px}
 .pad button{font:inherit;min-height:64px;border-radius:16px;border:0;background:var(--card);font-size:24px;font-weight:700;color:var(--ink);display:flex;align-items:center;justify-content:center}
@@ -948,7 +948,7 @@ V.pin = () => {
   const set = state.pinMode === 'set';
   const title = set ? (state.pinFirst ? 'Repite el PIN' : 'Crea un PIN de 4 dígitos') : 'Ingresa el PIN';
   let h = topBar(title, 'Pagos a jugadores', state.pinBack);
-  h += `<div class="pinlogo">${crest('xxl')}</div><div class="dots" aria-label="${state.pinBuf.length} de 4 dígitos">${[0, 1, 2, 3].map(i => `<i class="${i < state.pinBuf.length ? 'f' : ''}"></i>`).join('')}</div><div class="pad">
+  h += `<div class="pinlogo">${crest('xxl')}</div><div class="dots" aria-label="${state.pinBuf.length} de 4 dígitos">${[0, 1, 2, 3].map(i => `<i class="${i < state.pinBuf.length ? 'lleno' : ''}"></i>`).join('')}</div><div class="pad">
     ${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `<button data-act="pin" data-k="${n}">${n}</button>`).join('')}
     <span></span><button data-act="pin" data-k="0">0</button><button data-act="pinborrar" aria-label="Borrar dígito">${ic('back', 24)}</button></div>`;
   if (!set) h += `<div class="foot"><button class="btn ghost" data-act="olvide">${state.armed === 'olvide' ? 'Toca de nuevo para borrar el PIN' : 'Olvidé mi PIN'}</button></div>`;
