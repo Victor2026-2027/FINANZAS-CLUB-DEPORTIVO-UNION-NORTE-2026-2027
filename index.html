@@ -176,6 +176,8 @@ select.f{appearance:none;-webkit-appearance:none;background-image:linear-gradien
 .ccrow .ed{flex:none;font-size:12px;font-weight:700;color:var(--red);white-space:nowrap}
 .cline{display:flex;justify-content:space-between;align-items:center;font-size:14px;gap:10px}
 .cline b{white-space:nowrap}
+.nb{background:var(--wbg);color:var(--wtx);font-size:13px;font-weight:600;line-height:1.4;padding:10px 16px;text-align:center}
+.nb.err{background:var(--redbg);color:var(--redtx)}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -186,6 +188,7 @@ select.f{appearance:none;-webkit-appearance:none;background-image:linear-gradien
 <input type="file" id="escudoFile" accept="image/*" class="vh" tabindex="-1" aria-hidden="true">
 <input type="file" id="restoreFile" accept=".json,application/json" class="vh" tabindex="-1" aria-hidden="true">
 <div id="toast" role="status" aria-live="polite"></div>
+<script src="firebase-config.js"></script>
 <script>
 {
 const KEY = 'tesoreria-union-norte-v1';
@@ -202,9 +205,25 @@ function cargar() {
   return nuevo();
 }
 let db = cargar();
-function guardar() {
+function guardarLocal() {
   try { localStorage.setItem(KEY, JSON.stringify(db)); return true; }
   catch (e) { toast('No se pudo guardar en este teléfono'); return false; }
+}
+/* Guarda en el teléfono y, si hay nube, sube lo que cambió. Quien está en modo solo lectura no puede cambiar nada. */
+function guardar() {
+  if (soloLectura()) {
+    if (espejoDe(db) !== nube.espejo) {
+      const e = JSON.parse(nube.espejo), d = nuevo();
+      d.jornadas = e.j; Object.assign(d, e.c); d.ultimoRespaldo = db.ultimoRespaldo; db = d;
+      toast('Modo solo lectura: solo el tesorero puede anotar o cambiar las cuentas');
+      setTimeout(render, 0);
+      guardarLocal(); return false;
+    }
+    return guardarLocal();
+  }
+  if (!guardarLocal()) return false;
+  if (nube.on && nube.editor) { if (nube.vivo) empujar(); else lsSet(LS_SUCIO, '1'); }
+  return true;
 }
 
 const CATS = {
@@ -353,7 +372,8 @@ function idb() {
 }
 /* Las fotos se guardan como texto (dataURL): Safari en iPhone/iPad a veces no deja guardar archivos (Blob) en IndexedDB.
    Si IndexedDB no está disponible, se usa localStorage como respaldo. */
-async function fotoPut(id, data) {
+async function fotoPut(id, data, soloLocal) {
+  if (!soloLocal) fotoNubePut(id, data);
   try {
     const d = await idb();
     await new Promise((res, rej) => { const t = d.transaction('fotos', 'readwrite'); t.objectStore('fotos').put(data, id); t.oncomplete = res; t.onerror = () => rej(t.error); t.onabort = () => rej(t.error); });
@@ -361,17 +381,22 @@ async function fotoPut(id, data) {
     localStorage.setItem('un-foto-' + id, data);
   }
 }
-async function fotoGet(id) {
+async function fotoGet(id, soloLocal) {
   try {
     const d = await idb();
     const v = await new Promise((res, rej) => { const q = d.transaction('fotos').objectStore('fotos').get(id); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
     if (v) return v;
   } catch (e) {}
-  try { return localStorage.getItem('un-foto-' + id); } catch (e) { return null; }
+  try { const v = localStorage.getItem('un-foto-' + id); if (v) return v; } catch (e) {}
+  if (soloLocal) return null;
+  const v = await fotoNubeGet(id);
+  if (v) { try { await fotoPut(id, v, true); } catch (e) {} }
+  return v;
 }
 async function fotoDel(id) {
   try { const d = await idb(); await new Promise(res => { const t = d.transaction('fotos', 'readwrite'); t.objectStore('fotos').delete(id); t.oncomplete = res; t.onerror = res; }); } catch (e) {}
   try { localStorage.removeItem('un-foto-' + id); } catch (e) {}
+  fotoNubeDel(id);
   if (urls[id]) { if (urls[id].startsWith('blob:')) URL.revokeObjectURL(urls[id]); delete urls[id]; }
 }
 const urls = {};
@@ -415,8 +440,13 @@ async function procesarFoto(file, escanear) {
       x.putImageData(d, 0, 0);
     } catch (e) { /* si falla el filtro, se guarda la foto normal */ }
   }
-  const data = c.toDataURL('image/jpeg', 0.7);
+  let data = c.toDataURL('image/jpeg', 0.7);
   if (!data || data.length < 100) throw new Error('leer');
+  /* En la nube cada foto debe pesar menos de 1 MB: si es muy pesada, se comprime más. */
+  for (let q = 0.55, k = 0; data.length > 700000 && k < 4; q -= 0.1, k++) {
+    if (k >= 2) { const c2 = document.createElement('canvas'); c2.width = Math.round(c.width * 0.75); c2.height = Math.round(c.height * 0.75); c2.getContext('2d').drawImage(c, 0, 0, c2.width, c2.height); c.width = c2.width; c.height = c2.height; c.getContext('2d').drawImage(c2, 0, 0); }
+    data = c.toDataURL('image/jpeg', Math.max(q, 0.4));
+  }
   return data;
 }
 async function agregarBoletas(files, escanear) {
@@ -447,6 +477,227 @@ function boletasSec(j) {
     <label class="btn alt sm" for="boletaGal" data-act="setbj" data-k="${j.id}" tabindex="0">${ic('image', 20)}Galería</label></div>
     ${bs.length ? `<div class="thumbs">${bs.map(b => `<button class="thumb" data-act="verboleta" data-k="${b.id}" aria-label="Ver boleta ${esc(b.desc || b.hora)}"><img data-foto="${b.id}" alt=""><span>${esc(b.desc || b.hora)}</span></button>`).join('')}</div>`
       : '<p class="note">Saca foto a las boletas de las compras de este domingo para tener el respaldo.</p>'}</div>`;
+}
+
+/* ---------- nube (Firebase): cuentas compartidas entre la directiva ----------
+   Si firebase-config.js no trae datos, la app funciona como antes: todo solo en este teléfono.
+   Con nube: cada jornada es un documento en "jornadas", precios/PIN/escudo en "config/general"
+   y cada foto de boleta en "fotos". Este teléfono guarda una copia para usarla sin internet. */
+const CFG = window.UN_NUBE && window.UN_NUBE.config && window.UN_NUBE.config.apiKey ? window.UN_NUBE : null;
+const LS_EMAIL = 'un-nube-email', LS_EDITOR = 'un-nube-editor', LS_SYNC = 'un-nube-sync', LS_SUCIO = 'un-nube-sucio', LS_FPEND = 'un-nube-fotos-pend', LS_PREVIO = KEY + '-previo';
+const lsGet = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+const lsSet = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) {} };
+const nube = {
+  on: !!CFG, F: null, auth: null, fs: null, user: null, authListo: false, cargaFallo: false,
+  email: lsGet(LS_EMAIL), editor: lsGet(LS_EDITOR) === '1',
+  vivo: false, rolListo: false, remJ: null, remC: null, cacheJ: true, cacheC: true, pend: false,
+  enviado: { j: {}, c: null }, espejo: null, estado: 'conectando', unsub: [], pendRender: false, entrando: false
+};
+const CONF = ['precios', 'pin', 'escudo', 'ultCaja'];
+function confDe(d) { const c = {}; for (const k of CONF) if (d[k] != null) c[k] = d[k]; return c; }
+const conNube = () => nube.on && !!nube.user;
+const soloLectura = () => nube.on && !!nube.email && !nube.editor;
+const espejoDe = d => JSON.stringify({ j: d.jornadas, c: confDe(d) });
+nube.espejo = espejoDe(db);
+function necesitaLogin() { return nube.on && !nube.user && (!nube.email || (nube.authListo && !nube.cargaFallo)); }
+
+async function iniciarNube() {
+  if (!nube.on) return;
+  let F;
+  try { F = nube.F = await import('./firebase-13.4.0.js'); }
+  catch (e) { nube.cargaFallo = true; nube.estado = 'sinred'; return render(); }
+  const app = F.initializeApp(CFG.config);
+  nube.auth = F.initializeAuth(app, { persistence: [F.indexedDBLocalPersistence, F.browserLocalPersistence] });
+  try { nube.fs = F.initializeFirestore(app, { localCache: F.persistentLocalCache({ tabManager: F.persistentSingleTabManager() }) }); }
+  catch (e) { nube.fs = F.initializeFirestore(app, {}); }
+  if (CFG.emulador) { F.connectAuthEmulator(nube.auth, 'http://127.0.0.1:9099', { disableWarnings: true }); F.connectFirestoreEmulator(nube.fs, '127.0.0.1', 8080); }
+  F.onAuthStateChanged(nube.auth, u => {
+    nube.authListo = true;
+    if (u) {
+      const em = (u.email || '').toLowerCase();
+      if (nube.email && nube.email !== em) { lsSet(LS_SYNC, null); lsSet(LS_EDITOR, null); nube.editor = false; }
+      nube.user = u; nube.email = em; lsSet(LS_EMAIL, em);
+      revisarRol(); escuchar(); subirFotosPendientes();
+      if (state.view === 'login') go('inicio'); else render();
+    } else {
+      nube.user = null; dejarDeEscuchar();
+      if (state.view !== 'login') go('login'); else render();
+    }
+  });
+}
+
+/* Rol: se prueba una escritura pequeña. Las reglas solo dejan escribir al tesorero (editor). */
+function revisarRol() {
+  const F = nube.F;
+  F.setDoc(F.doc(nube.fs, 'acceso', nube.user.uid), { email: nube.email, visto: F.serverTimestamp() })
+    .then(() => { const c = !nube.editor; nube.editor = true; lsSet(LS_EDITOR, '1'); if (!nube.rolListo || c) { nube.rolListo = true; aplicarNube(); render(); } })
+    .catch(e => {
+      if (!e || e.code !== 'permission-denied') return;
+      const c = nube.editor; nube.editor = false; lsSet(LS_EDITOR, null);
+      if (!nube.rolListo || c) { nube.rolListo = true; aplicarNube(); render(); }
+    });
+}
+
+function escuchar() {
+  dejarDeEscuchar();
+  const F = nube.F, fs = nube.fs, o = { includeMetadataChanges: true };
+  nube.unsub = [
+    F.onSnapshot(F.collection(fs, 'jornadas'), o, s => {
+      const r = {}; s.forEach(d => { const v = d.data(); if (v && typeof v.j === 'string') r[d.id] = v.j; });
+      nube.remJ = r; nube.cacheJ = s.metadata.fromCache; nube.pend = s.metadata.hasPendingWrites; aplicarNube();
+    }, errNube),
+    F.onSnapshot(F.doc(fs, 'config', 'general'), o, s => {
+      nube.remC = s.exists() && typeof s.data().c === 'string' ? s.data().c : ''; nube.cacheC = s.metadata.fromCache; aplicarNube();
+    }, errNube)
+  ];
+}
+function dejarDeEscuchar() { nube.unsub.forEach(f => { try { f(); } catch (e) {} }); nube.unsub = []; nube.vivo = false; nube.rolListo = false; nube.remJ = nube.remC = null; }
+function errNube(e) {
+  nube.estado = e && e.code === 'permission-denied' ? 'sinpermiso' : 'error';
+  if (nube.estado === 'sinpermiso') { db = nuevo(); guardarLocal(); }
+  render();
+}
+function errEscritura(e) {
+  if (e && e.code === 'permission-denied') { toast('Tu cuenta no tiene permiso para cambiar las cuentas del club'); revisarRol(); }
+}
+
+function aplicarNube() {
+  if (nube.remJ == null || nube.remC == null || nube.estado === 'sinpermiso') return;
+  const desdeCache = nube.cacheJ || nube.cacheC;
+  nube.estado = desdeCache ? 'sinred' : nube.pend ? 'subiendo' : 'aldia';
+  const vacia = !Object.keys(nube.remJ).length && !nube.remC;
+  const sync = lsGet(LS_SYNC) === nube.email;
+  if (!nube.vivo) {
+    if (!sync && !nube.rolListo) return; // primero saber si es tesorero
+    // Primera vez en esta sesión. Si se anotaron cosas antes de conectar, se suben (gana este teléfono).
+    if (lsGet(LS_SUCIO) && nube.editor && sync) {
+      nube.enviado = { j: Object.assign({}, nube.remJ), c: nube.remC };
+      nube.vivo = true; lsSet(LS_SUCIO, null); empujar(false);
+      return;
+    }
+    if (!sync) {
+      if (vacia && desdeCache) return; // aún no sabemos si la nube está vacía
+      if (vacia && nube.editor && db.jornadas.length) { nube.vacia = true; if (state.view !== 'subir') go('subir'); return; }
+      if (db.jornadas.length && !lsGet(LS_PREVIO)) lsSet(LS_PREVIO, JSON.stringify(db));
+      lsSet(LS_SYNC, nube.email); lsSet(LS_SUCIO, null);
+    }
+    nube.vivo = true;
+  }
+  const js = Object.values(nube.remJ).map(s => { try { return JSON.parse(s); } catch (e) { return null; } }).filter(j => j && j.id);
+  const pos = new Map(db.jornadas.map((j, i) => [j.id, i]));
+  const viejas = js.filter(j => pos.has(j.id)).sort((a, b) => pos.get(a.id) - pos.get(b.id));
+  const nuevas = js.filter(j => !pos.has(j.id)).sort((a, b) => (a.fecha || '').localeCompare(b.fecha || ''));
+  let c = {}; try { c = nube.remC ? JSON.parse(nube.remC) : {}; } catch (e) {}
+  const d = nuevo();
+  d.jornadas = viejas.concat(nuevas);
+  for (const k of CONF) if (c[k] != null) d[k] = c[k];
+  d.ultimoRespaldo = db.ultimoRespaldo;
+  db = d;
+  nube.enviado = { j: Object.assign({}, nube.remJ), c: nube.remC };
+  nube.espejo = espejoDe(db);
+  guardarLocal();
+  renderSuave();
+}
+
+/* Sube lo que cambió respecto de lo último visto en la nube. */
+function empujar(borrar = true) {
+  const F = nube.F, fs = nube.fs, env = nube.enviado, ids = new Set();
+  for (const j of db.jornadas) {
+    ids.add(j.id);
+    const s = JSON.stringify(j);
+    if (env.j[j.id] !== s) { env.j[j.id] = s; F.setDoc(F.doc(fs, 'jornadas', j.id), { j: s, por: nube.email, t: F.serverTimestamp() }).catch(errEscritura); }
+  }
+  if (borrar) for (const id in env.j) if (!ids.has(id)) { delete env.j[id]; F.deleteDoc(F.doc(fs, 'jornadas', id)).catch(errEscritura); }
+  const c = JSON.stringify(confDe(db));
+  if (env.c !== c) { env.c = c; F.setDoc(F.doc(fs, 'config', 'general'), { c, por: nube.email, t: F.serverTimestamp() }).catch(errEscritura); }
+  nube.espejo = espejoDe(db);
+}
+
+/* Redibuja sin interrumpir si la persona está escribiendo en un campo. */
+function renderSuave() {
+  const a = document.activeElement;
+  if (a && a.closest && a.closest('#app') && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) { nube.pendRender = true; return; }
+  render();
+}
+document.addEventListener('focusout', () => setTimeout(() => {
+  if (!nube.pendRender) return;
+  const a = document.activeElement;
+  if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return;
+  nube.pendRender = false; render();
+}, 0));
+
+/* Fotos de boletas en la nube */
+function fotoNubePut(id, data) {
+  if (!nube.on || !nube.editor) return;
+  if (!nube.fs || !nube.user) { const p = JSON.parse(lsGet(LS_FPEND) || '[]'); if (!p.includes(id)) p.push(id); lsSet(LS_FPEND, JSON.stringify(p)); return; }
+  const F = nube.F;
+  F.setDoc(F.doc(nube.fs, 'fotos', id), { d: data, por: nube.email, t: F.serverTimestamp() }).catch(errEscritura);
+}
+async function subirFotosPendientes() {
+  const p = JSON.parse(lsGet(LS_FPEND) || '[]'); if (!p.length || !nube.editor) return;
+  lsSet(LS_FPEND, null);
+  for (const id of p) { const v = await fotoGet(id, true); if (v) fotoNubePut(id, typeof v === 'string' ? v : await blobToData(v)); }
+}
+async function fotoNubeGet(id) {
+  if (!conNube() || !nube.fs) return null;
+  try { const s = await nube.F.getDoc(nube.F.doc(nube.fs, 'fotos', id)); return s.exists() ? s.data().d : null; } catch (e) { return null; }
+}
+function fotoNubeDel(id) {
+  if (!conNube() || !nube.editor || !nube.fs) return;
+  nube.F.deleteDoc(nube.F.doc(nube.fs, 'fotos', id)).catch(() => {});
+}
+
+async function subirTodo() {
+  if (!nube.editor) return toast('Solo el tesorero puede subir las cuentas');
+  toast('Subiendo cuentas a la nube...');
+  const ids = db.jornadas.flatMap(j => (j.boletas || []).map(b => b.id));
+  for (const id of ids) { const v = await fotoGet(id, true); if (v) fotoNubePut(id, typeof v === 'string' ? v : await blobToData(v)); }
+  nube.enviado = { j: {}, c: null }; nube.vivo = true; nube.vacia = false;
+  lsSet(LS_SYNC, nube.email); lsSet(LS_SUCIO, null);
+  empujar(true);
+  toast('Listo: las cuentas quedaron en la nube');
+  go('inicio');
+}
+
+async function entrar() {
+  const em = (document.getElementById('lemail').value || '').trim(), pw = document.getElementById('lclave').value || '';
+  if (!em || !pw) return toast('Escribe tu correo y tu clave');
+  if (!nube.auth) return toast(nube.cargaFallo ? 'Sin internet. Conéctate para entrar la primera vez.' : 'Conectando, espera un momento...');
+  nube.entrando = true; render();
+  try { await nube.F.signInWithEmailAndPassword(nube.auth, em, pw); }
+  catch (e) {
+    const c = e && e.code || '';
+    toast(c.includes('network') ? 'Sin internet. Conéctate para entrar.' : c.includes('too-many') ? 'Demasiados intentos. Espera unos minutos.' : 'Correo o clave incorrectos');
+  }
+  nube.entrando = false; if (!nube.user) render();
+}
+async function olvideClave() {
+  const em = (document.getElementById('lemail').value || '').trim();
+  if (!em) return toast('Escribe tu correo arriba y vuelve a tocar');
+  if (!nube.auth) return toast('Sin conexión todavía');
+  try { await nube.F.sendPasswordResetEmail(nube.auth, em); toast('Te mandamos un correo para cambiar la clave (revisa también spam)'); }
+  catch (e) { toast('No se pudo mandar el correo. Revisa que esté bien escrito.'); }
+}
+async function salir() {
+  dejarDeEscuchar();
+  try { await nube.F.signOut(nube.auth); } catch (e) {}
+  for (const k of [LS_EMAIL, LS_EDITOR, LS_SYNC, LS_SUCIO]) lsSet(k, null);
+  nube.email = null; nube.editor = false; db = nuevo(); nube.espejo = espejoDe(db); guardarLocal();
+  try { const d = await idb(); d.transaction('fotos', 'readwrite').objectStore('fotos').clear(); } catch (e) {}
+  for (const k in urls) delete urls[k];
+  state.unlocked = false; go('login');
+}
+
+function bannerNube() {
+  if (!conNube() && !(nube.on && nube.email)) return '';
+  if (nube.estado === 'sinpermiso') return `<div class="nb err">Tu cuenta (${esc(nube.email)}) no tiene acceso a las cuentas del club. Pide que te agreguen.</div>`;
+  let t = '';
+  if (nube.estado === 'sinred') t = nube.editor ? 'Sin internet. Lo que anotes se sube solo cuando vuelva la señal.' : 'Sin internet. Estás viendo lo último que se cargó.';
+  if (soloLectura()) t = (t ? t + ' ' : '') + 'Modo solo lectura.';
+  return t ? `<div class="nb">${t}</div>` : '';
+}
+function estadoTxt() {
+  return { conectando: 'Conectando...', sinred: 'Sin internet: se sincroniza cuando vuelva la señal', subiendo: 'Subiendo cambios...', aldia: 'Al día con la nube', sinpermiso: 'Sin acceso', error: 'Problema al conectar' }[nube.estado] || '';
 }
 
 /* ---------- piezas ---------- */
@@ -522,7 +773,7 @@ V.inicio = () => {
   const j = abierta();
   const cerradas = db.jornadas.filter(x => !x.abierta);
   const dias = db.ultimoRespaldo ? (Date.now() - Date.parse(db.ultimoRespaldo)) / 864e5 : Infinity;
-  const aviso = cerradas.length && dias > 7
+  const aviso = cerradas.length && dias > 7 && !nube.on
     ? `<div class="sec"><div class="warn"><span>${db.ultimoRespaldo ? 'Hace más de una semana que no descargas un respaldo.' : 'Aún no descargas ningún respaldo.'}</span><button data-act="respaldo">Descargar</button></div></div>` : '';
   let h = `<header class="top big"><div class="brandbox">${crest('top')}
     <div style="display:flex;flex-direction:column;gap:6px;align-items:center"><h1 class="brand">Unión Norte</h1><span class="sub" style="font-weight:600">Tesorería del club</span></div></div>
@@ -536,15 +787,16 @@ V.inicio = () => {
     const libres = fxLibres(), hy = hoy();
     const def = libres.find(f => !f.fecha || f.fecha >= hy) || libres[0];
     const pend = libres.filter(f => f.fecha && f.fecha < hy).length;
-    h += `<div class="card hero"><h2 style="margin:0;font-size:17px">Abrir jornada</h2>
+    if (soloLectura()) h += `<div class="card hero"><h2 style="margin:0;font-size:17px">Esperando la jornada</h2><p class="note">Cuando el tesorero abra la jornada, la verás aquí al día. Las fechas anteriores están en Historial.</p></div>`;
+    else h += `<div class="card hero"><h2 style="margin:0;font-size:17px">Abrir jornada</h2>
       <label class="l" for="fx">Partido</label><select class="f" id="fx">
         ${libres.map(f => `<option value="${f.n}"${f === def ? ' selected' : ''}>${esc(fxLabel(f))}</option>`).join('')}<option value="">Otro día (sin partido)</option></select>
       <label class="l" for="fecha">Fecha</label><input class="f" type="date" id="fecha" value="${def ? (def.fecha || proxDomingo()) : hy}">
       <span class="l">Caja chica (sencillo para vueltos)</span>
       <div style="display:flex;flex-direction:column">${cajaFilas(ultCaja())}</div>
       <label class="l" for="nota">Nota (opcional)</label><input class="f" id="nota" placeholder="Ej: lluvia, partido suspendido" autocomplete="off">
-      <button class="btn navy" data-act="abrir">Abrir jornada</button></div>
-    ${pend ? `<div class="sec"><div class="warn"><span>Hay <b>${pend} ${pend === 1 ? 'fecha jugada' : 'fechas jugadas'}</b> sin cuentas cargadas.</span><button data-act="go" data-k="fixture">Ver</button></div></div>` : ''}${aviso}`;
+      <button class="btn navy" data-act="abrir">Abrir jornada</button></div>`;
+    h += `${pend ? `<div class="sec"><div class="warn"><span>Hay <b>${pend} ${pend === 1 ? 'fecha jugada' : 'fechas jugadas'}</b> sin cuentas cargadas.</span><button data-act="go" data-k="fixture">Ver</button></div></div>` : ''}${aviso}`;
     if (db.jornadas.length) h += `<div class="sec"><h2>Temporada</h2><div class="card"><span class="small">Saldo acumulado (${db.jornadas.length} ${db.jornadas.length === 1 ? 'jornada' : 'jornadas'})</span>
       <span class="bignum">${fmt(tt2.saldo)}</span><div class="two"><div class="stat in">Ingresos<b>${fmt(tt2.ing)}</b></div><div class="stat out">Gastos<b>${fmt(tt2.gas)}</b></div></div></div></div>`;
     return h + '<div style="height:16px"></div>';
@@ -778,8 +1030,12 @@ V.ajustes = () => {
       <p class="note">${db.pin ? 'Protegido con PIN. Se bloquea solo al salir de la app.' : 'Aún no tiene PIN. Se te pedirá crearlo la primera vez que registres un pago.'}</p>
       <button class="btn alt sm" data-act="pinchange">${db.pin ? 'Cambiar PIN' : 'Crear PIN'}</button>
       ${state.unlocked ? '<button class="btn ghost sm" data-act="bloquear">Bloquear ahora</button>' : ''}</div></div>
+    ${conNube() || (nube.on && nube.email) ? `<div class="sec"><h2>Cuenta</h2><div class="card">
+      <p class="note" style="font-size:15px;color:var(--ink)"><b>${esc(nube.email)}</b><br>${nube.editor ? 'Tesorero: puede anotar y cambiar las cuentas' : 'Solo lectura: puede ver las cuentas'}</p>
+      <p class="note">Estado: <b>${estadoTxt()}</b>. Las cuentas se guardan en la nube del club y todos los de la directiva ven lo mismo.</p>
+      <button class="btn ghost sm" data-act="salir">${state.armed === 'salir' ? 'Toca de nuevo para cerrar sesión' : 'Cerrar sesión en este teléfono'}</button></div></div>` : ''}
     <div class="sec"><h2>Respaldo</h2><div class="card">
-      <p class="note">Último respaldo: <b>${ult}</b>. Los datos se guardan solo en este teléfono. Si se borra el navegador o cambias de teléfono, solo se recuperan con el archivo de respaldo. Guárdalo en Drive o mándatelo por correo: incluye los pagos a jugadores.</p>
+      <p class="note">Último respaldo: <b>${ult}</b>. ${nube.on ? 'Las cuentas ya quedan guardadas en la nube, pero un archivo de respaldo de vez en cuando nunca está de más.' : 'Los datos se guardan solo en este teléfono. Si se borra el navegador o cambias de teléfono, solo se recuperan con el archivo de respaldo.'} Guárdalo en Drive o mándatelo por correo: incluye los pagos a jugadores.</p>
       <button class="btn" data-act="respaldo">${ic('down', 20)}Descargar respaldo</button>
       <label class="btn alt" for="restoreFile" tabindex="0">${ic('up', 20)}Restaurar respaldo</label>
       <button class="btn alt" data-act="csv">${ic('sheet', 20)}Exportar a Excel</button></div></div>
@@ -837,9 +1093,28 @@ V.restaurar = () => {
   const r = state.restore;
   return topBar('Restaurar respaldo', '', 'ajustes') +
     `<div class="sec"><div class="card"><p class="note" style="font-size:15px;color:var(--ink)">El archivo tiene <b>${r.jornadas.length} jornadas</b>.
-    ${Object.keys(state.restoreFotos || {}).length ? 'También trae <b>' + Object.keys(state.restoreFotos).length + ' fotos de boletas</b>. ' : ''}Esto <b>reemplazará</b> lo que hay ahora en el teléfono (${db.jornadas.length} jornadas).</p></div></div>
+    ${Object.keys(state.restoreFotos || {}).length ? 'También trae <b>' + Object.keys(state.restoreFotos).length + ' fotos de boletas</b>. ' : ''}Esto <b>reemplazará</b> ${conNube() ? 'las cuentas del club en la nube, para toda la directiva' : 'lo que hay ahora en el teléfono'} (${db.jornadas.length} jornadas).</p></div></div>
     <div class="foot"><button class="btn" data-act="dorestore">Reemplazar datos</button>
     <button class="btn ghost" data-act="go" data-k="ajustes">Cancelar</button></div>`;
+};
+
+V.login = () => `<header class="top big"><div class="brandbox">${crest('top')}
+    <div style="display:flex;flex-direction:column;gap:6px;align-items:center"><h1 class="brand">Unión Norte</h1><span class="sub" style="font-weight:600">Tesorería del club</span></div></div></header>
+  <div class="card hero"><h2 style="margin:0;font-size:17px">Entrar</h2>
+    <p class="note">Cada persona de la directiva entra con su correo y su clave.</p>
+    <label class="l" for="lemail">Correo</label><input class="f" id="lemail" type="email" inputmode="email" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false">
+    <label class="l" for="lclave">Clave</label><input class="f" id="lclave" type="password" autocomplete="current-password">
+    <button class="btn navy" data-act="entrar">${nube.entrando ? 'Entrando...' : 'Entrar'}</button>
+    <button class="btn ghost" data-act="olvideclave">Olvidé mi clave</button></div>
+  ${nube.cargaFallo ? '<div class="sec"><div class="warn"><span>Sin internet. Para entrar la primera vez necesitas conexión.</span></div></div>' : ''}<div style="height:16px"></div>`;
+
+V.subir = () => {
+  const nb = db.jornadas.reduce((s2, j) => s2 + (j.boletas || []).length, 0);
+  return topBar('Pasar las cuentas a la nube', 'Se hace una sola vez') +
+    `<div class="sec"><div class="card"><p class="note" style="font-size:15px;color:var(--ink)">La nube del club está vacía y este teléfono tiene <b>${db.jornadas.length} ${db.jornadas.length === 1 ? 'jornada' : 'jornadas'}</b>${nb ? ` y <b>${nb} fotos de boletas</b>` : ''}.</p>
+    <p class="note">Al subirlas, toda la directiva las verá. Hazlo en el teléfono que tiene las cuentas correctas y al día.</p></div></div>
+    <div class="foot"><button class="btn" data-act="subirtodo">Subir estas cuentas</button>
+    <button class="btn ghost" data-act="empezarvacio">${state.armed === 'vacio' ? 'Toca de nuevo: la app queda vacía' : 'No, empezar con la nube vacía'}</button></div>`;
 };
 
 V.pin = () => {
@@ -855,13 +1130,20 @@ V.pin = () => {
 
 function render() {
   const app = document.getElementById('app');
+  if (necesitaLogin()) state.view = 'login';
+  else if (state.view === 'login' && !nube.on) state.view = 'inicio';
+  else if (state.view === 'login' && nube.email && nube.cargaFallo) state.view = 'inicio';
   const conNav = ['inicio', 'historial', 'ajustes', 'detalle', 'fixture'].includes(state.view);
   const activo = ['detalle', 'fixture', 'carga'].includes(state.view) ? 'historial' : state.view;
   let html = V[state.view]();
+  if (state.view !== 'login') html = bannerNube() + html;
   if (conNav) html += `<nav class="bot"><div>${[['inicio', 'home', 'Inicio'], ['historial', 'list', 'Historial'], ['ajustes', 'gear', 'Ajustes']]
     .map(([v, i, n]) => `<button data-act="go" data-k="${v}" class="${activo === v ? 'on' : ''}" ${activo === v ? 'aria-current="page"' : ''}>${ic(i, 22)}${n}</button>`).join('')}</div></nav>`;
   app.className = conNav ? 'withnav' : '';
+  const keep = ['lemail', 'lclave'].map(id => { const f = document.getElementById(id); return f ? f.value : ''; });
   app.innerHTML = html;
+  ['lemail', 'lclave'].forEach((id, i) => { const f = document.getElementById(id); if (f && keep[i]) f.value = keep[i]; });
+  if (soloLectura()) app.querySelectorAll('input, select').forEach(i => { i.readOnly = true; if (i.tagName === 'SELECT') i.disabled = true; });
   cargarFotos();
   updCarga();
   const ch = document.getElementById('chart'); if (ch) requestAnimationFrame(() => { ch.scrollLeft = ch.scrollWidth; });
@@ -929,7 +1211,7 @@ async function respaldo() {
   const ids = db.jornadas.flatMap(j => (j.boletas || []).map(b => b.id));
   if (ids.length) toast('Preparando respaldo con ' + ids.length + ' fotos...');
   for (const id of ids) { try { const bl = await fotoGet(id); if (bl) fotos[id] = typeof bl === 'string' ? bl : await blobToData(bl); } catch (e) {} }
-  db.ultimoRespaldo = new Date().toISOString(); guardar();
+  db.ultimoRespaldo = new Date().toISOString(); guardarLocal();
   descargar(`respaldo-union-norte-${hoy()}.json`, JSON.stringify({ app: 'tesoreria-union-norte', version: 2, creado: db.ultimoRespaldo, datos: db, fotos }), 'application/json');
   toast('Respaldo descargado. Guárdalo en un lugar seguro.');
   render();
@@ -1107,6 +1389,13 @@ const A = {
     state.pinBuf = ''; state.pinFirst = null; state.pinNext = { view: 'ajustes' }; state.pinBack = 'ajustes';
     go('pin', { pinMode: 'set' });
   },
+  entrar, olvideclave: olvideClave, subirtodo: subirTodo,
+  salir: () => { if (armar('salir')) salir(); },
+  empezarvacio: () => {
+    if (!armar('vacio')) return;
+    lsSet(LS_PREVIO, JSON.stringify(db)); lsSet(LS_SYNC, nube.email);
+    nube.vacia = false; nube.vivo = false; aplicarNube(); go('inicio');
+  },
   bloquear: () => { state.unlocked = false; toast('Pagos a jugadores bloqueados'); render(); },
   quitarescudo: () => { db.escudo = null; guardar(); render(); },
   dorestore: async () => {
@@ -1117,13 +1406,18 @@ const A = {
   }
 };
 
+const EDITA = new Set(['reg', 'mas', 'menos', 'delmov', 'abrir', 'cerrar', 'reabrir', 'borrarj', 'guardarcaja', 'cargarfx', 'guardarcarga', 'cargadetalle', 'borrarboleta', 'setbj', 'olvide', 'pinchange', 'quitarescudo', 'dorestore', 'guardarmov', 'cargapin', 'subirtodo']);
 document.addEventListener('click', e => {
-  const el = e.target.closest('[data-act]');
+  const el = e.target.closest('[data-act]'), lab = e.target.closest('label[for]');
+  if (soloLectura() && ((el && EDITA.has(el.dataset.act)) || (lab && ['boletaCam', 'boletaGal', 'escudoFile', 'restoreFile'].includes(lab.htmlFor)))) {
+    e.preventDefault(); return toast('Modo solo lectura: solo el tesorero puede anotar o cambiar las cuentas');
+  }
   if (!el) return;
   const f = A[el.dataset.act];
   if (f) f(el.dataset.k, el);
 });
 document.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && (e.target.id === 'lclave' || e.target.id === 'lemail')) { e.preventDefault(); return e.target.id === 'lclave' ? entrar() : document.getElementById('lclave').focus(); }
   if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('label[for]')) { e.preventDefault(); document.getElementById(e.target.htmlFor).click(); }
 });
 document.addEventListener('input', e => {
@@ -1166,6 +1460,7 @@ document.addEventListener('visibilitychange', () => {
 });
 
 render();
+iniciarNube();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 </script>
