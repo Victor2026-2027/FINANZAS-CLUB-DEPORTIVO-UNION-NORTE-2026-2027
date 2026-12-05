@@ -98,6 +98,24 @@ nav.bot button{font:inherit;flex:1;border:0;background:none;min-height:60px;disp
 nav.bot button.on{color:var(--red)}
 nav.bot button.on svg{stroke-width:2.4}
 .note{font-size:13px;color:var(--mut);line-height:1.45;margin:0}
+.inf{background:#fff;color:#1B0A5A;border-radius:14px;padding:18px 16px;display:flex;flex-direction:column;gap:14px;font-size:14px;box-shadow:0 2px 10px rgba(27,10,90,.12)}
+.inf .ih{display:flex;align-items:center;gap:12px;border-bottom:3px solid #D0021B;padding-bottom:12px}
+.inf .ih img{width:56px;height:56px;border-radius:50%;object-fit:cover;flex:none}
+.inf .ih b{font-family:var(--disp);font-size:17px;font-weight:900;text-transform:uppercase;letter-spacing:.03em;display:block}
+.inf .ih span{font-size:13px;color:#444;display:block}
+.inf h3{margin:0;font-family:var(--disp);font-size:13px;font-weight:800;text-transform:uppercase;letter-spacing:.05em}
+.inf table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.inf td,.inf th{padding:6px 4px;border-bottom:1px solid #E3E5EC;text-align:left;vertical-align:top}
+.inf th{font-size:12px;color:#555;font-weight:700}
+.inf td.n,.inf th.n{text-align:right;white-space:nowrap}
+.inf tr.tot td{font-weight:800;border-bottom:0;border-top:2px solid #1B0A5A}
+.inf .res td{font-size:15px}
+.inf .res tr.big td{font-size:18px;font-weight:900;font-family:var(--disp)}
+.inf .pos{color:#1F6B35}.inf .neg{color:#B0101F}
+.inf .pie{font-size:12px;color:#555;line-height:1.45;margin:0}
+.inf .firmas{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-top:28px}
+.inf .firmas div{border-top:1px solid #1B0A5A;padding-top:6px;text-align:center;font-size:12px}
+@media print{@page{margin:14mm}body{background:#fff!important}#app{max-width:none;padding:0!important}header.top,nav.bot,.noprint,#toast,.toast{display:none!important}.inf{box-shadow:none;padding:0;border-radius:0}.inf tr{break-inside:avoid}.sec{padding:0}}
 .warn{background:var(--wbg);color:var(--wtx);border-radius:12px;padding:10px 12px 10px 14px;font-size:13px;display:flex;justify-content:space-between;align-items:center;gap:10px}
 .warn button{font:inherit;border:0;background:var(--wtx);color:var(--wbg)!important;color:#fff;border-radius:10px;min-height:40px;padding:0 12px;font-weight:700;font-size:13px;flex:none}
 .dots{display:flex;gap:18px;justify-content:center;padding:22px 0 20px}
@@ -212,6 +230,7 @@ const CATS = {
   cerveza:        { n: 'Venta cerveza',   q: '+ Cerveza',   t: 'in',  ic: 'beer',   u: true, quick: [6, 12, 24] },
   bebida:         { n: 'Venta bebida',    q: '+ Bebida',    t: 'in',  ic: 'bottle', u: true, quick: [6, 12, 24] },
   comida:         { n: 'Venta comida',    q: '+ Comida',    t: 'in',  ic: 'food',   u: true, quick: [5, 10, 20], det: 'Ej: completos, sopaipillas' },
+  cuota:          { n: 'Cuotas de socios', q: '+ Cuotas',   t: 'in',  ic: 'ticket', ph: 'Ej: Juan Pérez, cuota diciembre' },
   arbitraje:      { n: 'Arbitraje',       q: '– Arbitraje', t: 'out', ic: 'whistle', ph: 'Ej: serie adulta' },
   insumos:        { n: 'Insumos',         q: '– Insumos',   t: 'out', ic: 'bag',    ph: 'Ej: yeso, talonario' },
   compra_cerveza: { n: 'Compra cerveza',  q: '– Compra cerveza', t: 'out', ic: 'cart', ph: 'Ej: 3 cajas' },
@@ -246,7 +265,7 @@ function notaJ(j) { const f = j.fx ? fxN(j.fx) : null; return f ? fxLabel(f) + (
 function fxLibres() { const u = new Set(db.jornadas.map(x => x.fx).filter(Boolean)); return FIXTURE.filter(f => !u.has(f.n)); }
 const VENTAS = [['entrada', 'Entradas'], ['cerveza', 'Cerveza'], ['bebida', 'Bebida'], ['comida', 'Comida']];
 const GASTOS4 = [['arbitraje', 'Arbitraje', 'whistle', 'Árbitros'], ['insumos', 'Insumos', 'bag', 'Yeso, talonarios'], ['compras', 'Compras', 'cart', 'Para vender'], ['jugadores', 'Jugadores', 'lock', 'Con PIN'], ['luz', 'Luz', 'bolt', 'Cuenta de luz'], ['agua', 'Agua', 'drop', 'Cuenta de agua']];
-const CARGA_IN = [['entrada', 'Entradas'], ['cerveza', 'Venta cerveza'], ['bebida', 'Venta bebida'], ['comida', 'Venta comida'], ['otro_in', 'Otro ingreso']];
+const CARGA_IN = [['entrada', 'Entradas'], ['cerveza', 'Venta cerveza'], ['bebida', 'Venta bebida'], ['comida', 'Venta comida'], ['cuota', 'Cuotas de socios'], ['otro_in', 'Otro ingreso']];
 const CARGA_OUT = [['arbitraje', 'Arbitrajes'], ['insumos', 'Insumos'], ['compra_cerveza', 'Compra cerveza'], ['compra_bebida', 'Compra bebidas'], ['compra_comida', 'Compra comida'], ['luz', 'Pago luz'], ['agua', 'Pago agua'], ['otro_out', 'Otro gasto']];
 const GASTOS = [['arbitraje', 'Arbitraje', 'whistle'], ['insumos', 'Insumos', 'bag'], ['compras', 'Compras', 'cart'], ['jugadores', 'Jugadores', 'lock'], ['otro', 'Otro', 'dots']];
 const QUICK = ['entrada', 'cerveza', 'bebida', 'comida', 'arbitraje', 'insumos', 'compras', 'jugadores', 'otro'];
@@ -564,7 +583,8 @@ V.inicio = () => {
       const c = CATS[k], p = db.precios[k], cnt = j.movs.filter(m => m.cat === k).reduce((s2, m) => s2 + (m.cant || 0), 0);
       return `<div class="vc"><button class="vtop" data-act="reg" data-k="${k}"><span class="qi i">${ic(c.ic, 20)}</span><span class="vn">${n}<small>${p ? fmt(p) + ' c/u' : 'Sin precio'}</small></span></button>
         <div class="vbot"><span class="vcount">Hoy<b>${cnt}</b></span><div class="vbtns">${cnt ? `<button class="mini" data-act="menos" data-k="${k}" aria-label="Quitar una venta de ${n}">−1</button>` : ''}<button class="plus" data-act="mas" data-k="${k}" aria-label="Sumar una venta de ${n}">+1</button></div></div></div>`;
-    }).join('')}</div></div>
+    }).join('')}</div>
+    <button class="btn alt sm" data-act="reg" data-k="cuota">${ic('plus2', 18)}Cuota de socio${(() => { const tc = j.movs.filter(m => m.cat === 'cuota'); return tc.length ? ` · hoy ${tc.length} (${fmt(tc.reduce((s2, m) => s2 + m.monto, 0))})` : ''; })()}</button></div>
     <div class="sec"><h2>Gastos</h2><div class="vgrid">
     ${GASTOS4.map(([k, n, i2, sub]) => {
       const cats = k === 'compras' ? COMPRAS.map(x => x[0]) : [k];
@@ -627,7 +647,7 @@ V.registrar = () => {
   h += `<div class="sec"><div class="kp">${['1', '2', '3', '4', '5', '6', '7', '8', '9', '000', '0', 'del'].map(x =>
       `<button data-act="key" data-k="${x}"${x === 'del' ? ' aria-label="Borrar"' : ''}>${x === 'del' ? ic('back', 24) : x}</button>`).join('')}</div></div>`;
   if (!jug && (!unit || c.det)) {
-    const ph = otro ? 'Detalle: ej. rifa, balón' : compras ? 'Detalle (opcional): ej. 3 cajas' : unit ? 'Qué se vendió (opcional): ' + c.det.replace('Ej: ', '') : 'Detalle (opcional): ' + c.ph.replace('Ej: ', '');
+    const ph = k === 'cuota' ? 'Socio y mes: ej. Juan Pérez, diciembre' : otro ? 'Detalle: ej. rifa, balón' : compras ? 'Detalle (opcional): ej. 3 cajas' : unit ? 'Qué se vendió (opcional): ' + c.det.replace('Ej: ', '') : 'Detalle (opcional): ' + c.ph.replace('Ej: ', '');
     h += `<div class="sec"><input class="f" id="desc" value="${esc(state.det)}" placeholder="${esc(ph)}" autocomplete="off" aria-label="Detalle"></div>`;
   }
   const t = totalReg(), tin = CATS[catActual()].t === 'in';
@@ -722,6 +742,88 @@ function barrasCat(tipo) {
   </div></div>`;
 }
 
+/* ---------- informe para socios ---------- */
+function ymd(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+function infPeriodo(k) {
+  const d = new Date();
+  if (k === 'mes') return [ymd(new Date(d.getFullYear(), d.getMonth(), 1)), ymd(new Date(d.getFullYear(), d.getMonth() + 1, 0))];
+  if (k === 'mesant') return [ymd(new Date(d.getFullYear(), d.getMonth() - 1, 1)), ymd(new Date(d.getFullYear(), d.getMonth(), 0))];
+  return ['', ''];
+}
+function infDatos() {
+  const de = state.infDesde || '', ha = state.infHasta || '';
+  const js = db.jornadas.filter(j => (!de || j.fecha >= de) && (!ha || j.fecha <= ha)).sort((a, b) => a.fecha.localeCompare(b.fecha));
+  const antes = de ? totales(db.jornadas.filter(j => j.fecha < de)).saldo : 0;
+  const t = totales(js);
+  const cats = tipo => Object.keys(CATS).filter(k => CATS[k].t === tipo && t.porCat[k]).sort((a, b) => t.porCat[b] - t.porCat[a]);
+  const cuotas = js.flatMap(j => j.movs.filter(m => m.cat === 'cuota').map(m => ({ fecha: j.fecha, m })));
+  const per = de || ha ? `${de ? fechaCorta(de) : 'el inicio'} al ${ha ? fechaCorta(ha) : fechaCorta(hoy())}` : 'Toda la temporada 2026-2027';
+  return { de, ha, js, antes, t, ins: cats('in'), outs: cats('out'), cuotas, per, fin: antes + t.saldo };
+}
+function infNombreJ(j) { const f = j.fx ? fxN(j.fx) : null; return f ? `Fecha ${f.n} vs ${f.rival}` : (j.nota || 'Otro día'); }
+V.informe = () => {
+  const d = infDatos(), t = d.t, emit = fechaLarga(hoy()).toLowerCase();
+  const pct = (v, tot) => tot ? Math.round(v / tot * 100) + '%' : '';
+  const filasCat = (ks, tot) => ks.map(k => `<tr><td>${esc(CATS[k].n)}</td><td class="n">${pct(t.porCat[k], tot)}</td><td class="n">${fmt(t.porCat[k])}</td></tr>`).join('');
+  const sel = k => { const [a, b] = infPeriodo(k); return (state.infDesde || '') === a && (state.infHasta || '') === b ? ' on' : ''; };
+  let h = topBar('Informe para socios', 'Rendición de cuentas', 'historial') +
+    `<div class="sec noprint"><span class="l">Período del informe</span><div class="seg">
+      <button data-act="infper" data-k="todo" class="${sel('todo')}">Temporada</button>
+      <button data-act="infper" data-k="mes" class="${sel('mes')}">Este mes</button>
+      <button data-act="infper" data-k="mesant" class="${sel('mesant')}">Mes pasado</button></div>
+      <div class="two"><div><label class="l" for="infDesde">Desde</label><input class="f" type="date" id="infDesde" value="${esc(d.de)}"></div>
+      <div><label class="l" for="infHasta">Hasta</label><input class="f" type="date" id="infHasta" value="${esc(d.ha)}"></div></div></div>
+    <div class="sec"><div class="inf">
+      <div class="ih"><img src="${esc(db.escudo || LOGO)}" alt=""><div><b>Club Deportivo Unión Norte</b><span>Rendición de cuentas · Tesorería</span><span>Período: <b style="display:inline;font-size:13px;text-transform:none;letter-spacing:0;font-family:inherit">${esc(d.per)}</b></span></div></div>
+      <h3>Resumen</h3>
+      <table class="res">
+        ${d.de ? `<tr><td>Saldo que había antes del período</td><td class="n">${fmt(d.antes)}</td></tr>` : ''}
+        <tr><td>Total que entró (ingresos)</td><td class="n pos">+ ${fmt(t.ing)}</td></tr>
+        <tr><td>Total que salió (gastos)</td><td class="n neg">– ${fmt(t.gas)}</td></tr>
+        <tr class="tot"><td>Resultado del período</td><td class="n ${t.saldo >= 0 ? 'pos' : 'neg'}">${fmt(t.saldo)}</td></tr>
+        ${d.de ? `<tr class="big"><td>Saldo final</td><td class="n ${d.fin >= 0 ? 'pos' : 'neg'}">${fmt(d.fin)}</td></tr>` : ''}
+      </table>
+      <p class="pie">${t.saldo >= 0 ? 'En este período el club <b>ganó</b> ' + fmt(t.saldo) + ': entró más plata de la que salió.' : 'En este período el club <b>gastó</b> ' + fmt(-t.saldo) + ' más de lo que entró.'}</p>
+      <h3>¿De dónde vino la plata?</h3>
+      <table><tr><th>Ingreso</th><th class="n">%</th><th class="n">Monto</th></tr>${d.ins.length ? filasCat(d.ins, t.ing) : '<tr><td colspan="3">Sin ingresos</td></tr>'}
+        <tr class="tot"><td>Total ingresos</td><td></td><td class="n">${fmt(t.ing)}</td></tr></table>
+      <h3>¿En qué se gastó?</h3>
+      <table><tr><th>Gasto</th><th class="n">%</th><th class="n">Monto</th></tr>${d.outs.length ? filasCat(d.outs, t.gas) : '<tr><td colspan="3">Sin gastos</td></tr>'}
+        <tr class="tot"><td>Total gastos</td><td></td><td class="n">${fmt(t.gas)}</td></tr></table>
+      ${d.js.length ? `<h3>Resultado de cada fecha</h3>
+      <table><tr><th>Fecha</th><th class="n">Entró</th><th class="n">Salió</th><th class="n">Resultado</th></tr>
+        ${d.js.map(j => { const tj = totales([j]); return `<tr><td>${esc(fechaCorta(j.fecha))}<br><small style="color:#555">${esc(infNombreJ(j))}</small></td><td class="n">${fmt(tj.ing)}</td><td class="n">${fmt(tj.gas)}</td><td class="n ${tj.saldo >= 0 ? 'pos' : 'neg'}">${fmt(tj.saldo)}</td></tr>`; }).join('')}</table>` : ''}
+      ${d.cuotas.length ? `<h3>Cuotas de socios recibidas</h3>
+      <table><tr><th>Fecha</th><th>Detalle</th><th class="n">Monto</th></tr>
+        ${d.cuotas.map(({ fecha, m }) => `<tr><td>${esc(fechaCorta(fecha))}</td><td>${esc(m.desc || 'Cuota')}</td><td class="n">${fmt(m.monto)}</td></tr>`).join('')}
+        <tr class="tot"><td colspan="2">Total cuotas</td><td class="n">${fmt(t.porCat.cuota || 0)}</td></tr></table>` : ''}
+      <p class="pie">${d.js.length} ${d.js.length === 1 ? 'jornada' : 'jornadas'} en el período.${t.porCat.jugadores ? ' El pago a jugadores se muestra como un solo total.' : ''} Las boletas de respaldo están guardadas en la app de tesorería. Informe emitido el ${esc(emit)}.</p>
+      <div class="firmas"><div>Tesorero</div><div>Presidente</div></div>
+    </div></div>
+    <div class="foot noprint"><button class="btn" data-act="infimprimir">${ic('down', 20)}Imprimir o guardar PDF</button>
+    <button class="btn alt" data-act="infcompartir">Enviar resumen por WhatsApp</button>
+    <p class="note">En iPhone: toca <b>Imprimir o guardar PDF</b> y luego el botón de compartir (cuadrado con flecha) para guardarlo como PDF o mandarlo.</p></div>`;
+  return h;
+};
+function infTexto() {
+  const d = infDatos(), t = d.t;
+  const l = ['*Club Deportivo Unión Norte*', '*Rendición de cuentas*', 'Período: ' + d.per, ''];
+  if (d.de) l.push('Saldo anterior: ' + fmt(d.antes));
+  l.push('*Ingresos: ' + fmt(t.ing) + '*');
+  for (const k of d.ins) l.push('• ' + CATS[k].n + ': ' + fmt(t.porCat[k]));
+  l.push('', '*Gastos: ' + fmt(t.gas) + '*');
+  for (const k of d.outs) l.push('• ' + CATS[k].n + ': ' + fmt(t.porCat[k]));
+  l.push('', '*Resultado del período: ' + fmt(t.saldo) + '*');
+  if (d.de) l.push('*Saldo final: ' + fmt(d.fin) + '*');
+  l.push('', d.js.length + (d.js.length === 1 ? ' jornada' : ' jornadas') + '. Informe del ' + fechaCorta(hoy()) + '.');
+  return l.join('\n');
+}
+async function infCompartir() {
+  const txt = infTexto();
+  if (navigator.share) { try { await navigator.share({ text: txt }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+  location.href = 'https://wa.me/?text=' + encodeURIComponent(txt);
+}
+
 V.historial = () => {
   const js = [...db.jornadas].sort((a, b) => b.fecha.localeCompare(a.fecha));
   const t = totales(db.jornadas);
@@ -736,7 +838,7 @@ V.historial = () => {
       <small>${esc(notaJ(j) || (j.movs.length + ' movimientos'))}${(j.boletas || []).length ? ' · ' + j.boletas.length + ' boletas' : ''}</small></div><span class="amt ${s >= 0 ? 'pos' : 'neg'}">${fmt(s)}</span></button>`;
   }).join('') : '<div class="empty">Todavía no hay jornadas.</div>';
   h += `</div></div>`;
-  if (js.length) h += `${barrasCat('in')}${barrasCat('out')}${pagosSerie()}<div class="foot"><button class="btn alt" data-act="csv">${ic('sheet', 20)}Exportar a Excel</button></div>`;
+  if (js.length) h += `<div class="sec"><button class="btn navy" data-act="informe">${ic('sheet', 20)}Informe para reunión de socios</button></div>${barrasCat('in')}${barrasCat('out')}${pagosSerie()}<div class="foot"><button class="btn alt" data-act="csv">${ic('sheet', 20)}Exportar a Excel</button></div>`;
   return h;
 };
 
@@ -1072,6 +1174,10 @@ const A = {
     db.jornadas = db.jornadas.filter(j => j.id !== state.detalle); guardar(); toast('Jornada borrada'); go('historial');
   },
   respaldo, csv: exportarCSV,
+  informe: () => go('informe'),
+  infper: k => { const [a, b] = infPeriodo(k); state.infDesde = a; state.infHasta = b; render(); },
+  infimprimir: () => { try { window.print(); } catch (e) { toast('Este teléfono no permite imprimir desde aquí'); } },
+  infcompartir: infCompartir,
   setbj: k => { state.bjid = k; },
   guardarcaja: () => {
     const j = abierta(); if (!j) return go('inicio');
@@ -1152,6 +1258,7 @@ document.addEventListener('change', e => {
   const t = e.target;
   if (t.id === 'fx') { const f = fxN(parseInt(t.value, 10)); document.getElementById('fecha').value = f ? (f.fecha || proxDomingo()) : hoy(); }
   if (t.dataset.precio) { db.precios[t.dataset.precio] = num(t.value); guardar(); toast('Precio actualizado'); }
+  if (t.id === 'infDesde' || t.id === 'infHasta') { state[t.id] = t.value; render(); }
   if (t.id === 'escudoFile' && t.files[0]) procesarEscudo(t.files[0]);
   if (t.id === 'restoreFile' && t.files[0]) leerRespaldo(t.files[0]);
   if ((t.id === 'boletaCam' || t.id === 'boletaGal') && t.files.length) agregarBoletas([...t.files], t.id === 'boletaCam');
