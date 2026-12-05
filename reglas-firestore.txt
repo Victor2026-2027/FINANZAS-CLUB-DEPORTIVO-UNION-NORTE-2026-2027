@@ -1,0 +1,18 @@
+// Reglas de seguridad de Firestore para la Tesorería Unión Norte.
+// Se pegan en la consola de Firebase: Firestore Database > Reglas (Rules) > Publicar.
+// Cambia los correos de ejemplo por los reales (en minúsculas). Los correos NO se guardan en este repositorio.
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function correo() { return request.auth != null && request.auth.token.email is string ? request.auth.token.email.lower() : ''; }
+    // Pueden anotar y cambiar las cuentas:
+    function esTesorero() { return correo() in ['tesorero@ejemplo.com']; }
+    // Solo pueden ver las cuentas:
+    function esDirectiva() { return esTesorero() || correo() in ['presidente@ejemplo.com', 'secretario@ejemplo.com']; }
+
+    match /jornadas/{id} { allow read: if esDirectiva(); allow write: if esTesorero(); }
+    match /config/{id}   { allow read: if esDirectiva(); allow write: if esTesorero(); }
+    match /fotos/{id}    { allow read: if esDirectiva(); allow write: if esTesorero(); }
+    match /acceso/{uid}  { allow read: if esTesorero(); allow write: if esTesorero() && uid == request.auth.uid; }
+  }
+}
